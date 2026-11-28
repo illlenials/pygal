@@ -20,9 +20,12 @@
 
 from __future__ import division
 
+from datetime import datetime
 from math import cos, sin
 
-from pygal import Line
+import pytest
+
+from pygal import XY, DateTimeLine, Line
 from pygal.test.utils import texts
 
 
@@ -67,6 +70,59 @@ def test_line():
     assert len(q(".plot .series path")) == 1
     assert len(q(".x.axis .guides")) == 0
     assert len(q(".y.axis .guides")) == 7
+
+
+@pytest.mark.parametrize('fill', [True, False])
+def test_interrupted_datetime_line_paths(fill):
+    """A gap separates paths and each filled path returns to the baseline."""
+    baseline = 5
+    chart = DateTimeLine(zero=baseline)
+    days = [datetime(2024, 1, day) for day in range(1, 12)]
+    first = [(days[1], 8), (days[2], 12)]
+    middle = [(days[5], 3), (days[6], 9)]
+    last = [(days[8], 10), (days[9], 7)]
+    data = ([(days[0], None)] + first + [(days[3], None), (days[4], None)]
+            + middle + [(days[7], None)] + last + [(days[10], None)])
+    chart.add('Observations', data, fill=fill, allow_interruptions=True)
+
+    # Draw the expected outlines explicitly on the same axes.
+    for segment in (first, middle, last):
+        outline = segment
+        if fill:
+            start = (segment[0][0], baseline)
+            end = (segment[-1][0], baseline)
+            outline = [start] + segment + [end]
+        chart.add('Expected outline', outline)
+
+    q = chart.render_pyquery()
+    paths = [path.get('d') for path in q('.serie-0 .line')]
+    outlines = [q(f'.serie-{i} .line').attr('d') for i in (1, 2, 3)]
+    assert paths == outlines
+
+
+def test_interrupted_logarithmic_area():
+    """A gap between positive readings must survive the log projection."""
+    chart = XY(logarithmic=True, zero=1, range=(1, 100))
+    chart.add('Observations', [(1, 2), (2, 8), (3, 0), (4, None),
+                               (5, -1), (6, 20), (7, 50)],
+              fill=True, allow_interruptions=True)
+    chart.add('First outline', [(1, 1), (1, 2), (2, 8), (2, 1)])
+    chart.add('Last outline', [(6, 1), (6, 20), (7, 50), (7, 1)])
+
+    q = chart.render_pyquery()
+    paths = [path.get('d') for path in q('.serie-0 .line')]
+    assert paths == [q('.serie-1 .line').attr('d'), q('.serie-2 .line').attr('d')]
+
+
+def test_filled_datetime_line_connects_across_gaps_by_default():
+    """With interruptions disabled, one area spans the missing reading."""
+    chart = DateTimeLine(zero=5)
+    first, gap, last = (datetime(2024, 1, day) for day in (1, 2, 3))
+    chart.add('Observations', [(first, 9), (gap, None), (last, 3)], fill=True)
+    chart.add('Expected outline', [(first, 5), (first, 9), (last, 3), (last, 5)])
+    q = chart.render_pyquery()
+    paths = [path.get('d') for path in q('.serie-0 .line')]
+    assert paths == [q('.serie-1 .line').attr('d')]
 
 
 def test_one_dot():

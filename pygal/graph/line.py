@@ -21,6 +21,8 @@ Line chart: Display series of data as markers (dots)
 connected by straight segments
 """
 
+from itertools import groupby
+
 from pygal.graph.graph import Graph
 from pygal.util import alter, cached_property, decorate
 
@@ -144,41 +146,23 @@ class Line(Graph):
                 if rescale and self.secondary_series:
                     points = self._rescale(points)
                 view_values = list(map(self.view, points))
-            if serie.fill:
-                view_values = self._fill(view_values)
-
-            if serie.allow_interruptions:
-                # view_values are in form [(x1, y1), (x2, y2)]. We
-                # need to split that into multiple sequences if a
-                # None is present here
-
-                sequences = []
-                cur_sequence = []
-                for x, y in view_values:
-                    if y is None and len(cur_sequence) > 0:
-                        # emit current subsequence
-                        sequences.append(cur_sequence)
-                        cur_sequence = []
-                    elif y is None:  # just discard
-                        continue
-                    else:
-                        cur_sequence.append((x, y))  # append the element
-
-                if len(cur_sequence) > 0:  # emit last possible sequence
-                    sequences.append(cur_sequence)
-            else:
-                # plain vanilla rendering
-                sequences = [view_values]
             if self.logarithmic:
-                for seq in sequences:
-                    for ele in seq[::-1]:
-                        y = points[seq.index(ele)][1]
-                        if y is None or y <= 0:
-                            del seq[seq.index(ele)]
+                # A log view can project a missing value to a numeric coordinate.
+                # Keep those gaps and discard non-positive readings before filling.
+                view_values = [
+                    (point[0], None) if y is None else point
+                    for (_, y), point in zip(points, view_values)
+                    if y is None or y > 0
+                ]
+            if serie.allow_interruptions:
+                runs = groupby(view_values, key=lambda point: None not in point)
+                sequences = (list(run) for visible, run in runs if visible)
+            else:
+                sequences = [view_values] if view_values else []
             for seq in sequences:
                 self.svg.line(
                     serie_node['plot'],
-                    seq,
+                    self._fill(seq) if serie.fill else seq,
                     close=self._self_close,
                     class_='line reactive' +
                     (' nofill' if not serie.fill else '')

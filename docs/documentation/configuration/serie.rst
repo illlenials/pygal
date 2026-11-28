@@ -129,6 +129,8 @@ allow_interruptions
 ~~~~~~~~~~~~~~~~~~~
 
 You can set `allow_interruptions` to True in order to break lines on None values.
+On a filled line, each uninterrupted segment extends to the baseline at both
+ends, leaving gaps between segments unfilled.
 
 .. pygal-code::
 
